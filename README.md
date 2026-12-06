@@ -20,7 +20,7 @@
 
 ## Installation
 
-1. Download **`SaveCopy-v1.0.0-macOS.dmg`** from the [Releases](../../releases) page.
+1. Download **`SaveCopy-v1.0.0-macOS.dmg`** from the [Releases](https://github.com/arshiasir/SaveCopy/releases/latest) page.
 2. Open the `.dmg` and drag **SaveCopy** into **Applications**.
 3. Launch **SaveCopy** from Applications (you'll see a clipboard icon in your menu bar).
    > **Note:** Because this open-source build is not notarized by Apple, on first launch you may need to right-click `SaveCopy.app` → **Open**, or allow it in **System Settings → Privacy & Security**.
@@ -31,7 +31,7 @@
 Requires macOS 26+ and Xcode.
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/SaveCopy.git
+git clone https://github.com/arshiasir/SaveCopy.git
 cd SaveCopy
 xcodebuild -project SaveCopy.xcodeproj -scheme SaveCopy -configuration Release -destination 'platform=macOS' CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO build
 ```
