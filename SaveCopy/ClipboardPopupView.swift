@@ -11,66 +11,70 @@ struct ClipboardPopupView: View {
 
     @State private var hoveredID: UUID?
     @Namespace private var highlightNamespace
+    @Namespace private var filterGlassNamespace
 
     private let cardShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
 
-    private var filteredItems: [ClipboardItem] {
-        store.filteredItems(matching: state.searchText)
+    private var visibleItems: [ClipboardItem] {
+        state.visibleItems(from: store)
     }
 
-    private var pinnedFiltered: [ClipboardItem] {
-        filteredItems.filter(\.isPinned)
+    private var pinnedVisible: [ClipboardItem] {
+        visibleItems.filter(\.isPinned)
     }
 
-    private var recentFiltered: [ClipboardItem] {
-        filteredItems.filter { !$0.isPinned }
+    private var recentVisible: [ClipboardItem] {
+        visibleItems.filter { !$0.isPinned }
+    }
+
+    private func shortcutNumber(for item: ClipboardItem) -> Int? {
+        guard let idx = visibleItems.firstIndex(where: { $0.id == item.id }), idx < 9 else {
+            return nil
+        }
+        return idx + 1
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            headerBar
+        GlassEffectContainer(spacing: 12) {
+            VStack(spacing: 0) {
+                headerBar
+                filterBar
 
-            if !state.isAccessibilityTrusted {
-                accessibilityBanner
+                if !state.isAccessibilityTrusted {
+                    accessibilityBanner
+                }
+
+                Divider()
+                    .opacity(0.18)
+
+                if visibleItems.isEmpty {
+                    emptyState
+                } else {
+                    itemsList
+                }
+
+                Divider()
+                    .opacity(0.18)
+
+                footerBar
             }
-
-            Divider()
-                .opacity(0.2)
-
-            if filteredItems.isEmpty {
-                emptyState
-            } else {
-                itemsList
-            }
-
-            Divider()
-                .opacity(0.2)
-
-            footerBar
+            .frame(width: cardSize.width, height: cardSize.height)
+            .glassEffect(.regular, in: cardShape)
+            .shadow(color: .black.opacity(0.22), radius: 22, x: 0, y: 10)
         }
-        .frame(width: cardSize.width, height: cardSize.height)
-        .clipShape(cardShape)
-        .glassEffect(.regular, in: cardShape)
-        .overlay(
-            cardShape
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [.white.opacity(0.35), .white.opacity(0.1)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 0.8
-                )
-        )
-        .shadow(color: .black.opacity(0.24), radius: 20, x: 0, y: 10)
         .scaleEffect(state.isPresented ? 1.0 : 0.92)
         .offset(y: state.isPresented ? 0 : -10)
         .opacity(state.isPresented ? 1.0 : 0.0)
         .padding(outerPadding)
         .background(Color.clear)
-        .onChange(of: state.searchText) { _, newValue in
+        .onChange(of: state.searchText) { _, _ in
             withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                state.selectedItemID = store.filteredItems(matching: newValue).first?.id
+                state.selectedItemID = state.visibleItems(from: store).first?.id
+            }
+        }
+        .onChange(of: state.filter) { _, _ in
+            withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+                state.selectedItemID = state.visibleItems(from: store).first?.id
             }
         }
     }
@@ -101,12 +105,53 @@ struct ClipboardPopupView: View {
             Text(shortcutLabel())
                 .font(.system(size: 11, weight: .medium, design: .rounded))
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2.5)
-                .background(.primary.opacity(0.08), in: Capsule())
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .glassEffect(.regular, in: Capsule())
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+    }
+
+    private var filterBar: some View {
+        GlassEffectContainer(spacing: 6) {
+            HStack(spacing: 6) {
+                ForEach(ClipboardFilter.allCases) { tab in
+                    let isActive = (state.filter == tab)
+                    Button {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) {
+                            state.filter = tab
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: tab.systemImage)
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(tab.rawValue)
+                                .font(.system(size: 11, weight: isActive ? .semibold : .medium))
+                        }
+                        .foregroundStyle(isActive ? .primary : .secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .frame(maxWidth: .infinity)
+                        .background {
+                            if isActive {
+                                Capsule()
+                                    .fill(.clear)
+                                    .glassEffect(.regular.interactive(), in: Capsule())
+                                    .glassEffectID("activeFilterPill", in: filterGlassNamespace)
+                            }
+                        }
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(3)
+            .background(.primary.opacity(0.05), in: Capsule())
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 9)
     }
 
     private var accessibilityBanner: some View {
@@ -129,38 +174,44 @@ struct ClipboardPopupView: View {
             }
             .font(.system(size: 11, weight: .semibold))
             .buttonStyle(.plain)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(.orange.opacity(0.2), in: Capsule())
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3.5)
+            .glassEffect(.regular.tint(.orange).interactive(), in: Capsule())
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .background(.orange.opacity(0.1))
+        .background(.orange.opacity(0.09))
     }
 
     private var itemsList: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
-                    if !pinnedFiltered.isEmpty {
-                        sectionLabel("Pinned", systemImage: "pin.fill")
-                        ForEach(pinnedFiltered) { item in
+                    if state.filter == .all {
+                        if !pinnedVisible.isEmpty {
+                            sectionLabel("Pinned", systemImage: "pin.fill")
+                            ForEach(pinnedVisible) { item in
+                                row(for: item)
+                            }
+                        }
+
+                        if !pinnedVisible.isEmpty && !recentVisible.isEmpty {
+                            sectionLabel("Recent", systemImage: "clock")
+                                .padding(.top, 6)
+                        }
+
+                        ForEach(recentVisible) { item in
                             row(for: item)
                         }
-                    }
-
-                    if !pinnedFiltered.isEmpty && !recentFiltered.isEmpty {
-                        sectionLabel("Recent", systemImage: "clock")
-                            .padding(.top, 6)
-                    }
-
-                    ForEach(recentFiltered) { item in
-                        row(for: item)
+                    } else {
+                        ForEach(visibleItems) { item in
+                            row(for: item)
+                        }
                     }
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 8)
-                .animation(.spring(response: 0.28, dampingFraction: 0.82), value: store.items)
+                .animation(.spring(response: 0.28, dampingFraction: 0.82), value: visibleItems)
             }
             .scrollIndicators(.hidden)
             .onChange(of: state.selectedItemID) { _, newID in
@@ -185,6 +236,9 @@ struct ClipboardPopupView: View {
     private func row(for item: ClipboardItem) -> some View {
         ClipboardRowView(
             item: item,
+            thumbnail: item.isImage ? store.thumbnail(for: item) : nil,
+            shortcutIndex: shortcutNumber(for: item),
+            timestampText: Self.shortTimestamp(for: item.createdAt, reference: state.openedAt),
             isSelected: state.selectedItemID == item.id,
             isHovered: hoveredID == item.id,
             isPasting: state.pastingItemID == item.id,
@@ -217,14 +271,14 @@ struct ClipboardPopupView: View {
     private var emptyState: some View {
         VStack(spacing: 8) {
             Spacer()
-            Image(systemName: "doc.on.clipboard")
+            Image(systemName: emptyStateIcon)
                 .font(.system(size: 28, weight: .light))
                 .foregroundStyle(.secondary)
-            Text(state.searchText.isEmpty ? "No copied items yet" : "No matches")
+            Text(emptyStateTitle)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.secondary)
-            if state.searchText.isEmpty {
-                Text("Copy any text with ⌘C and it will stay saved here.")
+            if state.searchText.isEmpty && state.filter == .all {
+                Text("Copy any text or image and it will stay saved here.")
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
                     .multilineTextAlignment(.center)
@@ -235,13 +289,36 @@ struct ClipboardPopupView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var emptyStateIcon: String {
+        if !state.searchText.isEmpty { return "magnifyingglass" }
+        switch state.filter {
+        case .all: return "doc.on.clipboard"
+        case .pinned: return "pin.slash"
+        case .images: return "photo"
+        }
+    }
+
+    private var emptyStateTitle: String {
+        if !state.searchText.isEmpty { return "No matches" }
+        switch state.filter {
+        case .all: return "No copied items yet"
+        case .pinned: return "No pinned items"
+        case .images: return "No saved images yet"
+        }
+    }
+
     private var footerBar: some View {
         HStack {
-            Text("\(store.items.count) saved")
+            Text("\(visibleItems.count) items")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
 
             Spacer()
+
+            Text("⌘1–9")
+                .font(.system(size: 10, weight: .medium, design: .rounded))
+                .foregroundStyle(.tertiary)
+                .padding(.trailing, 6)
 
             if !store.recentItems.isEmpty {
                 Button("Clear Unpinned") {
@@ -257,10 +334,22 @@ struct ClipboardPopupView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
     }
+
+    private static func shortTimestamp(for date: Date, reference: Date) -> String {
+        let elapsed = max(0, reference.timeIntervalSince(date))
+        if elapsed < 60 { return "Just now" }
+        if elapsed < 3600 { return "\(Int(elapsed / 60))m" }
+        if elapsed < 86400 { return "\(Int(elapsed / 3600))h" }
+        if elapsed < 172800 { return "Yesterday" }
+        return date.formatted(.dateTime.month(.abbreviated).day())
+    }
 }
 
 private struct ClipboardRowView: View {
     let item: ClipboardItem
+    let thumbnail: NSImage?
+    let shortcutIndex: Int?
+    let timestampText: String
     let isSelected: Bool
     let isHovered: Bool
     let isPasting: Bool
@@ -279,18 +368,22 @@ private struct ClipboardRowView: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(previewText)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
+            if item.isImage {
+                imageContent
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(previewText)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
 
-                Text(item.createdAt, style: .relative)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                    Text(timestampText)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 4) {
                 if isPasting {
@@ -299,6 +392,15 @@ private struct ClipboardRowView: View {
                         .foregroundStyle(.green)
                         .transition(.scale.combined(with: .opacity))
                 } else {
+                    if let shortcutIndex, !(isHovered || isSelected) {
+                        Text("⌘\(shortcutIndex)")
+                            .font(.system(size: 10, weight: .medium, design: .rounded))
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    }
+
                     if item.isPinned || isHovered || isSelected {
                         Button {
                             onTogglePin()
@@ -307,8 +409,8 @@ private struct ClipboardRowView: View {
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(item.isPinned ? Color.orange : Color.secondary)
                                 .frame(width: 24, height: 24)
-                                .background(
-                                    (item.isPinned ? Color.orange.opacity(0.16) : Color.primary.opacity(0.07)),
+                                .glassEffect(
+                                    item.isPinned ? .regular.tint(.orange).interactive() : .regular.interactive(),
                                     in: Circle()
                                 )
                         }
@@ -325,7 +427,7 @@ private struct ClipboardRowView: View {
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(.secondary)
                                 .frame(width: 22, height: 22)
-                                .background(.primary.opacity(0.07), in: Circle())
+                                .glassEffect(.regular.interactive(), in: Circle())
                         }
                         .buttonStyle(.plain)
                         .help("Delete")
@@ -338,18 +440,68 @@ private struct ClipboardRowView: View {
         .padding(.vertical, 8)
         .background {
             if isPasting {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Color.green.opacity(0.18))
             } else if isSelected {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(Color.primary.opacity(0.11))
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(.clear)
+                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .matchedGeometryEffect(id: "rowSelection", in: highlightNamespace)
             }
         }
         .scaleEffect(isPasting ? 0.97 : (isHovered ? 1.01 : 1.0))
-        .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .onTapGesture {
             onSelect()
+        }
+    }
+
+    private var imageContent: some View {
+        HStack(spacing: 10) {
+            Group {
+                if let thumbnail {
+                    Image(nsImage: thumbnail)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                } else {
+                    ZStack {
+                        Color.primary.opacity(0.08)
+                        Image(systemName: "photo")
+                            .font(.system(size: 18))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(width: 84, height: 56)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(.white.opacity(0.24), lineWidth: 0.7)
+            )
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    Image(systemName: "photo.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                    Text(item.content)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                }
+
+                HStack(spacing: 6) {
+                    if let w = item.imageWidth, let h = item.imageHeight {
+                        Text("\(w)×\(h)")
+                            .font(.system(size: 10, design: .rounded))
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(timestampText)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

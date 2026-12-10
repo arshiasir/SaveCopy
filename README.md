@@ -10,17 +10,16 @@
 
 ## Features
 
-- **Persistent Clipboard History** — Saves everything you copy to `~/Library/Application Support/SaveCopy/history.json`, so your history survives restarts and shutdowns.
-- **Instant Global Shortcut (`⌥V`)** — Opens a floating glass panel right next to your text cursor (or mouse pointer). Customizable from the menu bar (`⌥V`, `⌥⌘V`, `⇧⌘V`, `⌃⇧V`, `⌥Space`).
-- **One-Click Auto-Paste** — Click any item (or use arrow keys + `Enter`) to paste it directly where you were typing.
-- **Pin Important Items** — Pin snippets to keep them at the top and protect them from `Clear Unpinned`.
-- **Liquid Glass Design** — Native macOS glass background with smooth spring animations and live search.
+- **Persistent Text & Image History** — Saves copied text, copied images, and macOS screenshots (`⇧⌘3` / `⇧⌘4`) locally in `~/Library/Application Support/SaveCopy/`, surviving restarts and shutdowns.
+- **Instant Global Shortcut (`⌥V`) & Quick Paste (`⌘1–⌘9`)** — Opens a floating Liquid Glass panel right next to your text cursor. Click any item, press `Enter`, or hit `⌘1`–`⌘9` to paste immediately.
+- **Pin & Filter (`All` / `Pinned` / `Images`)** — Pin snippets or screenshots to the top and switch filters with morphing Liquid Glass pills.
+- **Native Apple Liquid Glass** — Built with macOS 26 `GlassEffectContainer`, `.glassEffect`, and smooth spring animations.
 - **Privacy-Friendly** — Automatically ignores concealed/transient clipboard items (such as password managers) and stores everything 100% locally.
 - **Menu Bar App** — Runs quietly in the menu bar with optional **Launch at Login**.
 
 ## Installation
 
-1. Download **`SaveCopy-v1.0.0-macOS.dmg`** from the [Releases](https://github.com/arshiasir/SaveCopy/releases/latest) page.
+1. Download **`SaveCopy-v1.1.0-macOS.dmg`** from the [Releases](https://github.com/arshiasir/SaveCopy/releases/latest) page.
 2. Open the `.dmg` and drag **SaveCopy** into **Applications**.
 3. Launch **SaveCopy** from Applications (you'll see a clipboard icon in your menu bar).
    > **Note:** Because this open-source build is not notarized by Apple, on first launch you may need to right-click `SaveCopy.app` → **Open**, or allow it in **System Settings → Privacy & Security**.

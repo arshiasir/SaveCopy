@@ -1,4 +1,6 @@
 import AppKit
+import CoreServices
+import CryptoKit
 import Foundation
 import Observation
 
@@ -7,12 +9,33 @@ struct ClipboardItem: Identifiable, Codable, Equatable, Hashable {
     var content: String
     var createdAt: Date
     var isPinned: Bool
+    var imageFileName: String?
+    var imageWidth: Int?
+    var imageHeight: Int?
+    var imageHash: String?
 
-    init(id: UUID = UUID(), content: String, createdAt: Date = Date(), isPinned: Bool = false) {
+    var isImage: Bool {
+        imageFileName != nil
+    }
+
+    init(
+        id: UUID = UUID(),
+        content: String,
+        createdAt: Date = Date(),
+        isPinned: Bool = false,
+        imageFileName: String? = nil,
+        imageWidth: Int? = nil,
+        imageHeight: Int? = nil,
+        imageHash: String? = nil
+    ) {
         self.id = id
         self.content = content
         self.createdAt = createdAt
         self.isPinned = isPinned
+        self.imageFileName = imageFileName
+        self.imageWidth = imageWidth
+        self.imageHeight = imageHeight
+        self.imageHash = imageHash
     }
 }
 
@@ -24,7 +47,16 @@ final class ClipboardStore {
     private let maxUnpinnedItems = 200
     private var lastChangeCount: Int
     private var pollTimer: Timer?
+    private var screenshotPollCounter: Int = 0
     private let storageURL: URL
+    private let imagesFolderURL: URL
+    private let screenshotFolderURL: URL
+    private var seenScreenshotFiles: Set<String> = []
+    private let thumbnailCache = NSCache<NSString, NSImage>()
+
+    private static let imageFileExtensions: Set<String> = [
+        "png", "jpg", "jpeg", "heic", "tiff", "tif", "webp", "gif", "bmp"
+    ]
 
     private static let ignoredPasteboardTypes: Set<NSPasteboard.PasteboardType> = [
         NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"),
@@ -37,11 +69,18 @@ final class ClipboardStore {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
         let folder = appSupport.appendingPathComponent("SaveCopy", isDirectory: true)
+        let imagesFolder = folder.appendingPathComponent("images", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: imagesFolder, withIntermediateDirectories: true)
+
         self.storageURL = folder.appendingPathComponent("history.json")
+        self.imagesFolderURL = imagesFolder
+        self.screenshotFolderURL = Self.resolveScreenshotFolder()
         self.lastChangeCount = NSPasteboard.general.changeCount
+        self.thumbnailCache.countLimit = 100
 
         load()
+        seedExistingScreenshots()
         captureCurrentPasteboardIfNeeded()
         startMonitoring()
     }
@@ -58,14 +97,40 @@ final class ClipboardStore {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let ordered = pinnedItems + recentItems
         guard !trimmed.isEmpty else { return ordered }
-        return ordered.filter { $0.content.localizedCaseInsensitiveContains(trimmed) }
+        return ordered.filter { item in
+            if item.content.localizedCaseInsensitiveContains(trimmed) {
+                return true
+            }
+            if item.isImage {
+                if "image photo screenshot picture عکس اسکرین".localizedCaseInsensitiveContains(trimmed) {
+                    return true
+                }
+                if let w = item.imageWidth, let h = item.imageHeight,
+                   "\(w)x\(h)".localizedCaseInsensitiveContains(trimmed) {
+                    return true
+                }
+            }
+            return false
+        }
+    }
+
+    func thumbnail(for item: ClipboardItem) -> NSImage? {
+        guard let fileName = item.imageFileName else { return nil }
+        let cacheKey = fileName as NSString
+        if let cached = thumbnailCache.object(forKey: cacheKey) {
+            return cached
+        }
+        let url = imagesFolderURL.appendingPathComponent(fileName)
+        guard let image = NSImage(contentsOf: url) else { return nil }
+        thumbnailCache.setObject(image, forKey: cacheKey)
+        return image
     }
 
     func startMonitoring() {
         pollTimer?.invalidate()
         let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.checkPasteboard()
+                self?.tick()
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -80,25 +145,57 @@ final class ClipboardStore {
 
     func delete(_ item: ClipboardItem) {
         items.removeAll { $0.id == item.id }
+        removeImageFile(for: item)
         save()
     }
 
     func clearUnpinned() {
+        let removed = items.filter { !$0.isPinned }
         items.removeAll { !$0.isPinned }
+        for item in removed {
+            removeImageFile(for: item)
+        }
         save()
     }
 
     func writeToPasteboard(_ item: ClipboardItem) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(item.content, forType: .string)
+
+        if let fileName = item.imageFileName {
+            let url = imagesFolderURL.appendingPathComponent(fileName)
+            if let pngData = try? Data(contentsOf: url) {
+                pasteboard.setData(pngData, forType: .png)
+                if let image = NSImage(data: pngData), let tiffData = image.tiffRepresentation {
+                    pasteboard.setData(tiffData, forType: .tiff)
+                }
+            }
+        } else {
+            pasteboard.setString(item.content, forType: .string)
+        }
+
         lastChangeCount = pasteboard.changeCount
     }
 
+    private func tick() {
+        checkPasteboard()
+        screenshotPollCounter += 1
+        if screenshotPollCounter >= 4 {
+            screenshotPollCounter = 0
+            checkForNewScreenshots()
+        }
+    }
+
     private func captureCurrentPasteboardIfNeeded() {
+        if let imagePayload = readValidPasteboardImage() {
+            if !items.contains(where: { $0.imageHash == imagePayload.hash }) {
+                addImageItem(imagePayload, label: "Image")
+            }
+            return
+        }
         guard let text = readValidPasteboardString() else { return }
-        if !items.contains(where: { $0.content == text }) {
-            addItem(text)
+        if !items.contains(where: { !$0.isImage && $0.content == text }) {
+            addTextItem(text)
         }
     }
 
@@ -107,8 +204,13 @@ final class ClipboardStore {
         guard pasteboard.changeCount != lastChangeCount else { return }
         lastChangeCount = pasteboard.changeCount
 
+        if let imagePayload = readValidPasteboardImage() {
+            addImageItem(imagePayload, label: "Image")
+            return
+        }
+
         guard let text = readValidPasteboardString() else { return }
-        addItem(text)
+        addTextItem(text)
     }
 
     private func readValidPasteboardString() -> String? {
@@ -121,8 +223,68 @@ final class ClipboardStore {
         return string
     }
 
-    private func addItem(_ content: String) {
-        if let existingIndex = items.firstIndex(where: { $0.content == content }) {
+    private struct ImagePayload {
+        let pngData: Data
+        let width: Int
+        let height: Int
+        let hash: String
+    }
+
+    private func readValidPasteboardImage() -> ImagePayload? {
+        let pasteboard = NSPasteboard.general
+        guard let types = pasteboard.types, Self.ignoredPasteboardTypes.isDisjoint(with: types) else {
+            return nil
+        }
+
+        // If a file was copied in Finder, only treat it as an image when the file itself is an image
+        // (Finder also puts a .tiff file icon on the pasteboard for non-image files).
+        if types.contains(.fileURL) {
+            let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+            guard let firstURL = urls.first,
+                  Self.imageFileExtensions.contains(firstURL.pathExtension.lowercased()),
+                  let image = NSImage(contentsOf: firstURL) else {
+                return nil
+            }
+            return makeImagePayload(from: image)
+        }
+
+        if let pngData = pasteboard.data(forType: .png), let image = NSImage(data: pngData) {
+            return makeImagePayload(from: image, existingPNG: pngData)
+        }
+
+        if let tiffData = pasteboard.data(forType: .tiff), let image = NSImage(data: tiffData) {
+            return makeImagePayload(from: image)
+        }
+
+        return nil
+    }
+
+    private func makeImagePayload(from image: NSImage, existingPNG: Data? = nil) -> ImagePayload? {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return nil
+        }
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width > 0, height > 0 else { return nil }
+
+        let pngData: Data
+        if let existingPNG {
+            pngData = existingPNG
+        } else {
+            let rep = NSBitmapImageRep(cgImage: cgImage)
+            guard let encoded = rep.representation(using: .png, properties: [:]) else {
+                return nil
+            }
+            pngData = encoded
+        }
+
+        let digest = SHA256.hash(data: pngData)
+        let hash = digest.map { String(format: "%02x", $0) }.joined()
+        return ImagePayload(pngData: pngData, width: width, height: height, hash: hash)
+    }
+
+    private func addTextItem(_ content: String) {
+        if let existingIndex = items.firstIndex(where: { !$0.isImage && $0.content == content }) {
             var existing = items.remove(at: existingIndex)
             existing.createdAt = Date()
             items.insert(existing, at: 0)
@@ -134,14 +296,121 @@ final class ClipboardStore {
         save()
     }
 
+    private func addImageItem(_ payload: ImagePayload, label: String) {
+        if let existingIndex = items.firstIndex(where: { $0.imageHash == payload.hash }) {
+            var existing = items.remove(at: existingIndex)
+            existing.createdAt = Date()
+            items.insert(existing, at: 0)
+        } else {
+            let id = UUID()
+            let fileName = "\(id.uuidString).png"
+            let fileURL = imagesFolderURL.appendingPathComponent(fileName)
+            do {
+                try payload.pngData.write(to: fileURL, options: .atomic)
+            } catch {
+                return
+            }
+
+            let newItem = ClipboardItem(
+                id: id,
+                content: label,
+                createdAt: Date(),
+                isPinned: false,
+                imageFileName: fileName,
+                imageWidth: payload.width,
+                imageHeight: payload.height,
+                imageHash: payload.hash
+            )
+            items.insert(newItem, at: 0)
+        }
+
+        trimUnpinnedIfNeeded()
+        save()
+    }
+
     private func trimUnpinnedIfNeeded() {
         let unpinnedIndices = items.indices.filter { !items[$0].isPinned }
         if unpinnedIndices.count > maxUnpinnedItems {
             let overflow = unpinnedIndices.count - maxUnpinnedItems
             let indicesToRemove = Set(unpinnedIndices.suffix(overflow))
+            for idx in indicesToRemove {
+                removeImageFile(for: items[idx])
+            }
             items = items.enumerated().compactMap { indicesToRemove.contains($0.offset) ? nil : $0.element }
         }
     }
+
+    private func removeImageFile(for item: ClipboardItem) {
+        guard let fileName = item.imageFileName else { return }
+        thumbnailCache.removeObject(forKey: fileName as NSString)
+        let url = imagesFolderURL.appendingPathComponent(fileName)
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    // MARK: - macOS Screenshot Watcher
+
+    private static func resolveScreenshotFolder() -> URL {
+        if let custom = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location"),
+           !custom.isEmpty {
+            let expanded = (custom as NSString).expandingTildeInPath
+            return URL(fileURLWithPath: expanded, isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop", isDirectory: true)
+    }
+
+    private func seedExistingScreenshots() {
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: screenshotFolderURL.path) else {
+            return
+        }
+        seenScreenshotFiles = Set(entries)
+    }
+
+    private func checkForNewScreenshots() {
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: screenshotFolderURL.path) else {
+            return
+        }
+        let currentSet = Set(entries)
+        let newEntries = currentSet.subtracting(seenScreenshotFiles)
+        guard !newEntries.isEmpty else { return }
+
+        for name in newEntries {
+            // Skip hidden/temp files created while macOS is still writing the screenshot.
+            guard !name.hasPrefix(".") else { continue }
+            let url = screenshotFolderURL.appendingPathComponent(name)
+            guard Self.imageFileExtensions.contains(url.pathExtension.lowercased()) else {
+                seenScreenshotFiles.insert(name)
+                continue
+            }
+
+            // Wait until the file is non-empty before marking seen.
+            let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard fileSize > 0 else { continue }
+
+            seenScreenshotFiles.insert(name)
+
+            guard isLikelyScreenshot(url: url, fileName: name),
+                  let image = NSImage(contentsOf: url),
+                  let payload = makeImagePayload(from: image) else {
+                continue
+            }
+
+            addImageItem(payload, label: "Screenshot")
+        }
+    }
+
+    private func isLikelyScreenshot(url: URL, fileName: String) -> Bool {
+        if let mdItem = MDItemCreateWithURL(nil, url as CFURL),
+           let isCapture = MDItemCopyAttribute(mdItem, "kMDItemIsScreenCapture" as CFString) as? Bool,
+           isCapture {
+            return true
+        }
+        let lower = fileName.lowercased()
+        return lower.hasPrefix("screenshot")
+            || lower.hasPrefix("screen shot")
+            || lower.hasPrefix("cleanshot")
+    }
+
+    // MARK: - Persistence
 
     private func load() {
         guard let data = try? Data(contentsOf: storageURL) else { return }

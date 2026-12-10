@@ -2,6 +2,22 @@ import AppKit
 import Observation
 import SwiftUI
 
+enum ClipboardFilter: String, CaseIterable, Identifiable {
+    case all = "All"
+    case pinned = "Pinned"
+    case images = "Images"
+
+    var id: String { rawValue }
+
+    var systemImage: String {
+        switch self {
+        case .all: return "tray.full"
+        case .pinned: return "pin.fill"
+        case .images: return "photo"
+        }
+    }
+}
+
 final class GlassPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -11,10 +27,24 @@ final class GlassPanel: NSPanel {
 @Observable
 final class PopupState {
     var searchText: String = ""
+    var filter: ClipboardFilter = .all
     var selectedItemID: UUID?
     var pastingItemID: UUID?
     var isPresented: Bool = false
+    var openedAt: Date = Date()
     var isAccessibilityTrusted: Bool = PasteService.isAccessibilityTrusted
+
+    func visibleItems(from store: ClipboardStore) -> [ClipboardItem] {
+        let base = store.filteredItems(matching: searchText)
+        switch filter {
+        case .all:
+            return base
+        case .pinned:
+            return base.filter(\.isPinned)
+        case .images:
+            return base.filter(\.isImage)
+        }
+    }
 }
 
 @MainActor
@@ -30,9 +60,9 @@ final class FloatingPanelController {
     private var visibilityGeneration: Int = 0
     private var isPasting: Bool = false
 
-    // Extra transparent padding around the 340x430 card so SwiftUI's rounded shadow
+    // Extra transparent padding around the card so SwiftUI's rounded shadow
     // and spring scale animations never clip and never show a square window edge.
-    private let cardSize = NSSize(width: 340, height: 430)
+    private let cardSize = NSSize(width: 356, height: 460)
     private let outerPadding: CGFloat = 28
     private var panelSize: NSSize {
         NSSize(width: cardSize.width + outerPadding * 2, height: cardSize.height + outerPadding * 2)
@@ -65,9 +95,11 @@ final class FloatingPanelController {
         }
 
         state.searchText = ""
+        state.filter = .all
         state.pastingItemID = nil
+        state.openedAt = Date()
         state.isAccessibilityTrusted = PasteService.isAccessibilityTrusted
-        state.selectedItemID = store.filteredItems(matching: "").first?.id
+        state.selectedItemID = state.visibleItems(from: store).first?.id
         state.isPresented = false
 
         let panel = ensurePanel()
@@ -77,7 +109,6 @@ final class FloatingPanelController {
         panel.orderFrontRegardless()
         panel.makeKey()
 
-        // Trigger SwiftUI spring entrance on the next run-loop tick.
         DispatchQueue.main.async { [weak self] in
             withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
                 self?.state.isPresented = true
@@ -149,7 +180,6 @@ final class FloatingPanelController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        // Disable AppKit's rectangular window shadow; SwiftUI draws a true rounded shadow instead.
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.isMovableByWindowBackground = true
@@ -180,7 +210,6 @@ final class FloatingPanelController {
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let edgeMargin: CGFloat = 12
 
-        // Align the visible card (not the transparent shadow padding) near the caret/cursor.
         var cardX = anchor.x - 24
         var cardY = anchor.y - cardSize.height - 8
 
@@ -209,6 +238,19 @@ final class FloatingPanelController {
 
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.isVisible else { return event }
+
+            // Quick paste with ⌘1 ... ⌘9
+            if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+               let chars = event.charactersIgnoringModifiers,
+               let digit = Int(chars), (1...9).contains(digit) {
+                let items = self.state.visibleItems(from: self.store)
+                let index = digit - 1
+                if index < items.count {
+                    self.selectAndPaste(items[index])
+                    return nil
+                }
+            }
+
             switch event.keyCode {
             case 53: // Escape
                 self.hide()
@@ -220,7 +262,7 @@ final class FloatingPanelController {
                 self.moveSelection(by: -1)
                 return nil
             case 36, 76: // Return / Enter
-                let items = self.store.filteredItems(matching: self.state.searchText)
+                let items = self.state.visibleItems(from: self.store)
                 if let selectedID = self.state.selectedItemID,
                    let match = items.first(where: { $0.id == selectedID }) {
                     self.selectAndPaste(match)
@@ -248,7 +290,7 @@ final class FloatingPanelController {
     }
 
     private func moveSelection(by delta: Int) {
-        let items = store.filteredItems(matching: state.searchText)
+        let items = state.visibleItems(from: store)
         guard !items.isEmpty else {
             state.selectedItemID = nil
             return

@@ -60,8 +60,8 @@ final class HotKeyManager {
 
     var onHotKeyPressed: (() -> Void)?
 
-    nonisolated(unsafe) private var hotKeyRef: EventHotKeyRef?
-    nonisolated(unsafe) private var eventHandlerRef: EventHandlerRef?
+    @ObservationIgnored nonisolated(unsafe) private var hotKeyRef: EventHotKeyRef?
+    @ObservationIgnored nonisolated(unsafe) private var eventHandlerRef: EventHandlerRef?
 
     init() {
         if let saved = UserDefaults.standard.string(forKey: Self.defaultsKey),
