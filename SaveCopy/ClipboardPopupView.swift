@@ -114,7 +114,8 @@ struct ClipboardPopupView: View {
                 Image(systemName: "mic.fill")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
-                    .frame(width: 24, height: 24)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Circle())
                     .glassEffect(.regular.interactive(), in: Circle())
             }
             .buttonStyle(.plain)
@@ -455,6 +456,7 @@ private struct ClipboardRowView: View {
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(item.isPinned ? Color.orange : Color.secondary)
                                 .frame(width: 24, height: 24)
+                                .contentShape(Circle())
                                 .glassEffect(
                                     item.isPinned ? .regular.tint(.orange).interactive() : .regular.interactive(),
                                     in: Circle()
@@ -473,6 +475,7 @@ private struct ClipboardRowView: View {
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(.secondary)
                                 .frame(width: 22, height: 22)
+                                .contentShape(Circle())
                                 .glassEffect(.regular.interactive(), in: Circle())
                         }
                         .buttonStyle(.plain)

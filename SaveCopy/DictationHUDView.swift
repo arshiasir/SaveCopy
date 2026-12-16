@@ -93,6 +93,7 @@ struct DictationHUDView: View {
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
+                .contentShape(Capsule())
                 .glassEffect(.regular.interactive(), in: Capsule())
             }
             .buttonStyle(.plain)
@@ -119,7 +120,8 @@ struct DictationHUDView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
-                    .frame(width: 22, height: 22)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Circle())
                     .glassEffect(.regular.interactive(), in: Circle())
             }
             .buttonStyle(.plain)
@@ -379,6 +381,7 @@ struct DictationHUDView: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
+                        .contentShape(Capsule())
                         .glassEffect(.regular.interactive(), in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -390,6 +393,7 @@ struct DictationHUDView: View {
                         .font(.system(size: 11.5, weight: .semibold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
+                        .contentShape(Capsule())
                         .glassEffect(.regular.tint(.accentColor).interactive(), in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -401,6 +405,7 @@ struct DictationHUDView: View {
                         .font(.system(size: 11.5, weight: .semibold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
+                        .contentShape(Capsule())
                         .glassEffect(.regular.tint(.red).interactive(), in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -439,7 +444,8 @@ struct DictationHUDView: View {
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 24, height: 24)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: Circle())
                 }
                 .buttonStyle(.plain)
@@ -455,7 +461,8 @@ struct DictationHUDView: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 22, height: 22)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: Circle())
                 }
                 .buttonStyle(.plain)
@@ -629,6 +636,7 @@ struct DictationHUDView: View {
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(.primary)
                         .frame(width: 28, height: 28)
+                        .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: Circle())
                 }
                 .buttonStyle(.plain)
@@ -642,6 +650,7 @@ struct DictationHUDView: View {
                         .font(.system(size: 14))
                         .foregroundStyle(.red)
                         .frame(width: 28, height: 28)
+                        .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: Circle())
                 }
                 .buttonStyle(.plain)
@@ -674,7 +683,8 @@ struct DictationHUDView: View {
                         Image(systemName: "trash")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
-                            .frame(width: 24, height: 24)
+                            .frame(width: 26, height: 26)
+                            .contentShape(Circle())
                             .glassEffect(.regular.interactive(), in: Circle())
                     }
                     .buttonStyle(.plain)
