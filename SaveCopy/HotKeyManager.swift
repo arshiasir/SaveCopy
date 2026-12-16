@@ -46,21 +46,80 @@ enum HotKeyPreset: String, CaseIterable, Identifiable {
     }
 }
 
+enum VoiceHotKeyPreset: String, CaseIterable, Identifiable {
+    case optionD
+    case optionS
+    case optionR
+    case optionSpace
+    case shiftCmdD
+    case controlShiftD
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .optionD: return "⌥D"
+        case .optionS: return "⌥S"
+        case .optionR: return "⌥R"
+        case .optionSpace: return "⌥Space"
+        case .shiftCmdD: return "⇧⌘D"
+        case .controlShiftD: return "⌃⇧D"
+        }
+    }
+
+    var keyCode: UInt32 {
+        switch self {
+        case .optionD, .shiftCmdD, .controlShiftD:
+            return UInt32(kVK_ANSI_D)
+        case .optionS:
+            return UInt32(kVK_ANSI_S)
+        case .optionR:
+            return UInt32(kVK_ANSI_R)
+        case .optionSpace:
+            return UInt32(kVK_Space)
+        }
+    }
+
+    var modifiers: UInt32 {
+        switch self {
+        case .optionD, .optionS, .optionR, .optionSpace:
+            return UInt32(optionKey)
+        case .shiftCmdD:
+            return UInt32(shiftKey | cmdKey)
+        case .controlShiftD:
+            return UInt32(controlKey | shiftKey)
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class HotKeyManager {
     private static let defaultsKey = "SaveCopy.hotKeyPreset"
+    private static let voiceDefaultsKey = "SaveCopy.voiceHotKeyPreset"
+    private static let signature = OSType(0x53435059) // 'SCPY'
+    private static let clipboardHotKeyID: UInt32 = 1
+    private static let voiceHotKeyID: UInt32 = 2
 
     var preset: HotKeyPreset {
         didSet {
             UserDefaults.standard.set(preset.rawValue, forKey: Self.defaultsKey)
-            registerHotKey()
+            registerClipboardHotKey()
+        }
+    }
+
+    var voicePreset: VoiceHotKeyPreset {
+        didSet {
+            UserDefaults.standard.set(voicePreset.rawValue, forKey: Self.voiceDefaultsKey)
+            registerVoiceHotKey()
         }
     }
 
     var onHotKeyPressed: (() -> Void)?
+    var onVoiceHotKeyPressed: (() -> Void)?
 
-    @ObservationIgnored nonisolated(unsafe) private var hotKeyRef: EventHotKeyRef?
+    @ObservationIgnored nonisolated(unsafe) private var clipboardHotKeyRef: EventHotKeyRef?
+    @ObservationIgnored nonisolated(unsafe) private var voiceHotKeyRef: EventHotKeyRef?
     @ObservationIgnored nonisolated(unsafe) private var eventHandlerRef: EventHandlerRef?
 
     init() {
@@ -70,13 +129,25 @@ final class HotKeyManager {
         } else {
             self.preset = .optionV
         }
+
+        if let savedVoice = UserDefaults.standard.string(forKey: Self.voiceDefaultsKey),
+           let parsedVoice = VoiceHotKeyPreset(rawValue: savedVoice) {
+            self.voicePreset = parsedVoice
+        } else {
+            self.voicePreset = .optionD
+        }
+
         installHandler()
-        registerHotKey()
+        registerClipboardHotKey()
+        registerVoiceHotKey()
     }
 
     deinit {
-        if let hotKeyRef {
-            UnregisterEventHotKey(hotKeyRef)
+        if let clipboardHotKeyRef {
+            UnregisterEventHotKey(clipboardHotKeyRef)
+        }
+        if let voiceHotKeyRef {
+            UnregisterEventHotKey(voiceHotKeyRef)
         }
         if let eventHandlerRef {
             RemoveEventHandler(eventHandlerRef)
@@ -100,33 +171,70 @@ final class HotKeyManager {
         )
     }
 
-    private func registerHotKey() {
-        if let hotKeyRef {
-            UnregisterEventHotKey(hotKeyRef)
-            self.hotKeyRef = nil
+    private func registerClipboardHotKey() {
+        if let clipboardHotKeyRef {
+            UnregisterEventHotKey(clipboardHotKeyRef)
+            self.clipboardHotKeyRef = nil
         }
 
-        let hotKeyID = EventHotKeyID(signature: OSType(0x53435059), id: 1) // 'SCPY'
+        let hotKeyID = EventHotKeyID(signature: Self.signature, id: Self.clipboardHotKeyID)
         RegisterEventHotKey(
             preset.keyCode,
             preset.modifiers,
             hotKeyID,
             GetApplicationEventTarget(),
             0,
-            &hotKeyRef
+            &clipboardHotKeyRef
         )
     }
 
-    private func handleHotKey() {
-        onHotKeyPressed?()
+    private func registerVoiceHotKey() {
+        if let voiceHotKeyRef {
+            UnregisterEventHotKey(voiceHotKeyRef)
+            self.voiceHotKeyRef = nil
+        }
+
+        let hotKeyID = EventHotKeyID(signature: Self.signature, id: Self.voiceHotKeyID)
+        RegisterEventHotKey(
+            voicePreset.keyCode,
+            voicePreset.modifiers,
+            hotKeyID,
+            GetApplicationEventTarget(),
+            0,
+            &voiceHotKeyRef
+        )
     }
 
-    nonisolated private static let hotKeyCallback: EventHandlerUPP = { _, _, userData in
-        guard let userData else { return noErr }
+    private func handleHotKey(id: UInt32) {
+        switch id {
+        case Self.clipboardHotKeyID:
+            onHotKeyPressed?()
+        case Self.voiceHotKeyID:
+            onVoiceHotKeyPressed?()
+        default:
+            break
+        }
+    }
+
+    nonisolated private static let hotKeyCallback: EventHandlerUPP = { _, event, userData in
+        guard let userData, let event else { return noErr }
+        var hotKeyID = EventHotKeyID()
+        let status = GetEventParameter(
+            event,
+            EventParamName(kEventParamDirectObject),
+            EventParamType(typeEventHotKeyID),
+            nil,
+            MemoryLayout<EventHotKeyID>.size,
+            nil,
+            &hotKeyID
+        )
+        guard status == noErr else { return noErr }
+
         let manager = Unmanaged<HotKeyManager>.fromOpaque(userData).takeUnretainedValue()
+        let pressedID = hotKeyID.id
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
-                manager.handleHotKey()
+                manager.handleHotKey(id: pressedID)
             }
         }
         return noErr

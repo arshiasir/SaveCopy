@@ -18,3 +18,4 @@ DerivedData/
 dist/
 *.dmg
 *.zip
+Vendor/TinyASR/*.a

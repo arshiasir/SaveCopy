@@ -177,6 +177,19 @@ final class ClipboardStore {
         lastChangeCount = pasteboard.changeCount
     }
 
+    /// Writes transcribed or generated text to the system pasteboard and records it in history.
+    func saveAndCopyText(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(trimmed, forType: .string)
+        lastChangeCount = pasteboard.changeCount
+
+        addTextItem(trimmed)
+    }
+
     private func tick() {
         checkPasteboard()
         screenshotPollCounter += 1

@@ -51,7 +51,9 @@ final class PopupState {
 final class FloatingPanelController {
     private let store: ClipboardStore
     private let hotKeyManager: HotKeyManager
+    private let updateManager: UpdateManager
     private let state = PopupState()
+    var onRequestVoiceDictation: (() -> Void)?
 
     private var panel: GlassPanel?
     private var previousApp: NSRunningApplication?
@@ -68,9 +70,10 @@ final class FloatingPanelController {
         NSSize(width: cardSize.width + outerPadding * 2, height: cardSize.height + outerPadding * 2)
     }
 
-    init(store: ClipboardStore, hotKeyManager: HotKeyManager) {
+    init(store: ClipboardStore, hotKeyManager: HotKeyManager, updateManager: UpdateManager) {
         self.store = store
         self.hotKeyManager = hotKeyManager
+        self.updateManager = updateManager
     }
 
     var isVisible: Bool {
@@ -186,11 +189,16 @@ final class FloatingPanelController {
 
         let rootView = ClipboardPopupView(
             store: store,
+            updateManager: updateManager,
             state: state,
             cardSize: cardSize,
             outerPadding: outerPadding,
             shortcutLabel: { [weak self] in self?.hotKeyManager.preset.label ?? "⌥V" },
             onSelect: { [weak self] item in self?.selectAndPaste(item) },
+            onStartVoice: { [weak self] in
+                self?.hide(animated: true)
+                self?.onRequestVoiceDictation?()
+            },
             onClose: { [weak self] in self?.hide() }
         )
 

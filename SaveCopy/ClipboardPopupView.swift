@@ -2,11 +2,13 @@ import SwiftUI
 
 struct ClipboardPopupView: View {
     let store: ClipboardStore
+    let updateManager: UpdateManager
     @Bindable var state: PopupState
     let cardSize: NSSize
     let outerPadding: CGFloat
     let shortcutLabel: () -> String
     let onSelect: (ClipboardItem) -> Void
+    let onStartVoice: () -> Void
     let onClose: () -> Void
 
     @State private var hoveredID: UUID?
@@ -42,6 +44,10 @@ struct ClipboardPopupView: View {
 
                 if !state.isAccessibilityTrusted {
                     accessibilityBanner
+                }
+
+                if let release = updateManager.status.availableRelease {
+                    updateBanner(for: release)
                 }
 
                 Divider()
@@ -101,6 +107,18 @@ struct ClipboardPopupView: View {
                 }
                 .buttonStyle(.plain)
             }
+
+            Button {
+                onStartVoice()
+            } label: {
+                Image(systemName: "mic.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .glassEffect(.regular.interactive(), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Offline Voice Dictation")
 
             Text(shortcutLabel())
                 .font(.system(size: 11, weight: .medium, design: .rounded))
@@ -181,6 +199,34 @@ struct ClipboardPopupView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .background(.orange.opacity(0.09))
+    }
+
+    private func updateBanner(for release: GitHubReleaseInfo) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.blue)
+
+            Text("SaveCopy v\(release.version) available")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.primary.opacity(0.88))
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            Button("Update") {
+                onClose()
+                updateManager.promptForAvailableUpdate()
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .buttonStyle(.plain)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3.5)
+            .glassEffect(.regular.tint(.blue).interactive(), in: Capsule())
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(.blue.opacity(0.09))
     }
 
     private var itemsList: some View {
