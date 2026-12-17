@@ -45,6 +45,7 @@ final class TinyASRModelManager {
     private(set) var hasParaModel: Bool = false
 
     @ObservationIgnored private var activeDownloadTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var activeDownloadIDs: [String: UUID] = [:]
 
     init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -135,11 +136,16 @@ final class TinyASRModelManager {
             select(model: model)
         }
 
+        let downloadID = UUID()
+        activeDownloadIDs[model.file] = downloadID
         states[model.file] = .downloading(progress: 0.0, statusText: "Preparing download...")
 
         let task = Task { [weak self] in
             guard let self else { return }
             defer {
+                if self.activeDownloadIDs[model.file] == downloadID {
+                    self.activeDownloadIDs[model.file] = nil
+                }
                 self.activeDownloadTasks[model.file] = nil
             }
 
@@ -152,7 +158,8 @@ final class TinyASRModelManager {
                         to: self.vadFileURL,
                         onProgress: { [weak self] frac in
                             Task { @MainActor [weak self] in
-                                self?.states[model.file] = .downloading(
+                                guard let self, self.activeDownloadIDs[model.file] == downloadID else { return }
+                                self.states[model.file] = .downloading(
                                     progress: 0.02 + frac * 0.06,
                                     statusText: "Downloading VAD..."
                                 )
@@ -181,8 +188,9 @@ final class TinyASRModelManager {
                     to: self.modelFileURL(for: model.file),
                     onProgress: { [weak self] frac in
                         Task { @MainActor [weak self] in
+                            guard let self, self.activeDownloadIDs[model.file] == downloadID else { return }
                             let pct = Int((frac * 100).rounded())
-                            self?.states[model.file] = .downloading(
+                            self.states[model.file] = .downloading(
                                 progress: 0.08 + frac * 0.84,
                                 statusText: "Downloading \(pct)%..."
                             )
@@ -190,7 +198,8 @@ final class TinyASRModelManager {
                     },
                     onDecompressing: { [weak self] in
                         Task { @MainActor [weak self] in
-                            self?.states[model.file] = .downloading(
+                            guard let self, self.activeDownloadIDs[model.file] == downloadID else { return }
+                            self.states[model.file] = .downloading(
                                 progress: 0.94,
                                 statusText: "Unpacking offline model..."
                             )
@@ -198,11 +207,15 @@ final class TinyASRModelManager {
                     }
                 )
 
+                // Invalidate downloadID before setting final .downloaded state so no late progress task can overwrite it.
+                self.activeDownloadIDs[model.file] = nil
                 let finalSize = self.fileSizeIfNonEmpty(at: self.modelFileURL(for: model.file)) ?? 0
                 self.states[model.file] = .downloaded(sizeBytes: finalSize)
             } catch is CancellationError {
+                self.activeDownloadIDs[model.file] = nil
                 self.states[model.file] = .notDownloaded
             } catch {
+                self.activeDownloadIDs[model.file] = nil
                 self.states[model.file] = .failed(error.localizedDescription)
             }
         }
@@ -211,6 +224,7 @@ final class TinyASRModelManager {
     }
 
     func cancelDownload(for model: TinyASRModelInfo) {
+        activeDownloadIDs[model.file] = nil
         activeDownloadTasks[model.file]?.cancel()
         activeDownloadTasks[model.file] = nil
         if case .downloading = states[model.file] {
@@ -250,15 +264,17 @@ final class TinyASRModelManager {
         try Task.checkCancellation()
 
         onDecompressing?()
-        let rawData = try GzipDecompressor.decompressIfNeeded(compressedData)
-        try Task.checkCancellation()
+        try await Task.detached(priority: .userInitiated) {
+            let rawData = try GzipDecompressor.decompressIfNeeded(compressedData)
+            try Task.checkCancellation()
 
-        let tempURL = destinationURL.appendingPathExtension("tmp")
-        try rawData.write(to: tempURL, options: .atomic)
-        if FileManager.default.fileExists(atPath: destinationURL.path) {
-            try FileManager.default.removeItem(at: destinationURL)
-        }
-        try FileManager.default.moveItem(at: tempURL, to: destinationURL)
+            let tempURL = destinationURL.appendingPathExtension("tmp")
+            try rawData.write(to: tempURL, options: .atomic)
+            if FileManager.default.fileExists(atPath: destinationURL.path) {
+                try FileManager.default.removeItem(at: destinationURL)
+            }
+            try FileManager.default.moveItem(at: tempURL, to: destinationURL)
+        }.value
     }
 }
 
